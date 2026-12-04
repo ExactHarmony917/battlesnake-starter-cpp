@@ -3,7 +3,7 @@
 #include "json.h"
 #include <iostream>
 #include <sstream>
-
+#include <cstdlib>
 using json = nlohmann::json;
 
 int main() {
@@ -54,6 +54,13 @@ int main() {
     server.Post("/end", [&bs](const httplib::Request &req [[maybe_unused]], httplib::Response &res) {
         res.set_content(bs.End(), "text/plain");
     });
-  std::cout << "Server listening at http://127.0.0.1:8080" << std::endl;
-    server.listen("0.0.0.0", 8080);
+    int port = 10000;
+    
+    if (const char* env_port = std::getenv("PORT")) {
+        port = std::stoi(env_port);
+    }
+    
+    std::cout << "Server listening on port " << port << std::endl;
+    
+    server.listen("0.0.0.0", port);
 }
