@@ -1,10 +1,8 @@
-//
-// Created by Benny Gaechter on 24.04.2024.
-//
 
 #include "battlesnake.h"
-
+#include "logic.h"
 #include <utility>
+#include <iostream>
 
 namespace battlesnake {
     BattleSnake::BattleSnake() {
@@ -24,10 +22,41 @@ namespace battlesnake {
         auto const gameState = GameState(std::move(state));
 
         //TODO: Decide how to move
+        logic::Board board = {};
+        logic::make_board(gameState.board, board, gameState.you.id, gameState.turn);
+        bool flag = (gameState.you.id == gameState.board.snakes[0].id);
+        int my_x = gameState.board.snakes[1-flag].body[0].x;
+        int my_y = gameState.board.snakes[1-flag].body[0].y;
+        int opp_x = gameState.board.snakes[flag].body[0].x;
+        int opp_y = gameState.board.snakes[flag].body[0].y;
+
+        const logic::SearchConfig config {
+            .foodspawnChance = gameState.game.ruleset.settings.foodspawnChance,
+            .minfood = gameState.game.ruleset.settings.minimumFood
+        };
+
+        int food_count = gameState.board.food.size();
+
+        std::cout<<my_x<<" "<<my_y<<" "<<opp_x<<" "<<opp_y<<std::endl;
+        for (int x = 0; x < 11; x++)
+        {
+            for (int y = 0; y < 11; y++)
+            {
+                std::cout<<board[x][y]<<" ";
+            }
+            std::cout<<std::endl;
+        }
+
+
+        int move = logic::makemove(config, board, food_count, my_x, my_y, opp_x, opp_y);
 
         // Create response object
+        std::cout<<"move "<<move<<std::endl;
         json response{};
-        response["move"] = "up";
+        if (move == 0) response["move"] = "right";
+        if (move == 1) response["move"] = "left";
+        if (move == 2) response["move"] = "up";
+        if (move == 3) response["move"] = "down";
         response["shout"] = "Just going up";
 
         return response.dump();

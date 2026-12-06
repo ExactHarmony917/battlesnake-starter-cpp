@@ -1,24 +1,48 @@
+
 cmake_minimum_required(VERSION 3.24)
-project(battlesnake_starter_cpp)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED True)
+project(battlesnake_starter_cpp
+    VERSION 1.0.0
+    LANGUAGES CXX
+)
 
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Debug) # to do a release build use cmake -DCMAKE_BUILD_TYPE=Release ..
+# C++ standard
+add_executable(battlesnake_starter_cpp
+    src/main.cpp
+    src/battlesnake.cpp
+    src/logic.cpp
+)
+
+target_compile_features(battlesnake_starter_cpp PRIVATE cxx_std_20)
+
+# Header directories
+target_include_directories(battlesnake_starter_cpp
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+# Compiler warnings
+if(MSVC)
+    target_compile_options(battlesnake_starter_cpp PRIVATE
+        /W4
+    )
+else()
+    target_compile_options(battlesnake_starter_cpp PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+    )
 endif()
 
-# Set compiler flags
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-unknown-warning-option")
-set(CMAKE_CXX_FLAGS_DEBUG "-g -DDEBUG -Wall -Wextra -pedantic") # for memory debugging:  -fsanitize=address | if multithread: -fsanitize=thread
-set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG") # NDEBUG flag removes the assert macros
+# Debug configuration
+target_compile_definitions(battlesnake_starter_cpp PRIVATE
+    $<$<CONFIG:Debug>:DEBUG>
+)
 
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # to generate a compile_commands.json used by cppcheck and sonarlint
+# Export compilation database for clangd
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-include_directories(include/)
-
-add_executable(battlesnake_starter_cpp src/main.cpp
-        src/battlesnake.cpp
-        include/battlesnake.h
-        include/json.h
-        include/httplib.h)
+# Default build type (for single-configuration generators)
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()

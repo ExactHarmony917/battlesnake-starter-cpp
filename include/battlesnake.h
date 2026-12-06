@@ -13,7 +13,7 @@ namespace battlesnake {
     public:
         explicit Coord(json coord);
 
-    private:
+    // private:
         int x;
         int y;
     };
@@ -32,7 +32,7 @@ namespace battlesnake {
     public:
         explicit Snake(json snake);
 
-    private:
+    // private:
         std::string id;
         std::string name;
         int health;
@@ -48,7 +48,7 @@ namespace battlesnake {
     public:
         explicit Board(json board);
 
-    private:
+    // private:
         int height;
         int width;
         std::vector<Coord> food;
@@ -60,7 +60,7 @@ namespace battlesnake {
     public:
         explicit RulesetSettings(json rulesetSettings);
 
-    private:
+    // private:
         int foodspawnChance;
         int minimumFood;
         int hazardDamagePerTurn;
@@ -70,7 +70,7 @@ namespace battlesnake {
     public:
         explicit Ruleset(json ruleset);
 
-    private:
+    // private:
         std::string name;
         std::string version;
         RulesetSettings settings;
@@ -80,7 +80,7 @@ namespace battlesnake {
     public:
         explicit Game(json game);
 
-    private:
+    // private:
         std::string id;
         Ruleset ruleset;
         std::string map;
@@ -92,7 +92,7 @@ namespace battlesnake {
     public:
         explicit GameState(json state);
 
-    private:
+    // private:
         Game game;
         int turn;
         Board board;
