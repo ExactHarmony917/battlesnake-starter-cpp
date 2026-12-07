@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 
 # Build
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j
 
 # Start both snakes
@@ -45,4 +45,4 @@ fi
 ../battlesnake_1.2.3_Linux_x86_64/battlesnake play \
     --name "s1" --url http://localhost:10000 \
     --name "s2" --url http://localhost:10001 \
-    -g standard -v --browser -t 10000 --seed 1796564502857953978
+    -g standard -v --browser -t 2000 

@@ -23,7 +23,9 @@ namespace battlesnake {
 
         //TODO: Decide how to move
         logic::Board board = {};
-        logic::make_board(gameState.board, board, gameState.you.id, gameState.turn);
+        logic::BoardInfo boardinfo = {};
+        int food_count;
+        logic::make_board(gameState.board, board, boardinfo, food_count,gameState.you.id, gameState.turn);
         bool flag = (gameState.you.id == gameState.board.snakes[0].id);
         int my_x = gameState.board.snakes[1-flag].body[0].x;
         int my_y = gameState.board.snakes[1-flag].body[0].y;
@@ -34,8 +36,6 @@ namespace battlesnake {
             .foodspawnChance = gameState.game.ruleset.settings.foodspawnChance,
             .minfood = gameState.game.ruleset.settings.minimumFood
         };
-
-        int food_count = gameState.board.food.size();
 
         std::cout<<my_x<<" "<<my_y<<" "<<opp_x<<" "<<opp_y<<std::endl;
         for (int x = 0; x < 11; x++)
@@ -48,7 +48,7 @@ namespace battlesnake {
         }
 
 
-        int move = logic::makemove(config, board, food_count, my_x, my_y, opp_x, opp_y);
+        int move = logic::makemove(config, board, boardinfo, food_count, my_x, my_y, opp_x, opp_y);
 
         // Create response object
         std::cout<<"move "<<move<<std::endl;
