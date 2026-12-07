@@ -18,7 +18,10 @@ namespace logic {
     #endif
 
     #define DEBUG
-    
+
+    // #define LOGGER
+
+
     #define IN_WALL(x_or_y) (x_or_y == -1 || x_or_y == 11)
     #define PLAYER_VAL(cell, actor) (actor == 0 ? cell & PLAYER1_MASK : (cell & PLAYER2_MASK) >> 7)
     #define INDENT_BY_DEPTH for (int i = 0; i < (7-depth); i++) { debug<<"\t";}
@@ -196,13 +199,17 @@ namespace logic {
     }
     
     //TODO: Adjust score with depth. Snake Health. Pruning
-    float scoremove(const SearchConfig &config, Board &board, BoardInfo &boardinfo, int &food_count, int my_x, int my_y, int opp_x, int opp_y, int depth, int actor, float score_to_beat)
+    std::pair<float, int> scoremove(Stats &stats, const SearchConfig &config, Board &board, BoardInfo &boardinfo, int &food_count,
+        int my_x, int my_y, int opp_x, int opp_y, int depth, int actor, float score_to_beat)
     {
-        
+        #ifdef LOGGER
+        stats.num_entry_scoremove++;
+        #endif
         static std::array<std::array<int, 4>, 40> move_orders;
         static bool first_call = true;
 
         if (first_call) {  //First call
+            std::cout<<"FIRST_CALL TO SCORE_MOVE"<<std::endl;
             for (int i = 0; i < move_orders.size(); i++) {
                 move_orders[i] = {0,1,2,3};
             }
@@ -211,10 +218,13 @@ namespace logic {
 
         if (depth == 0)
         {
+            #ifdef LOGGER
+            stats.num_evals++;
+            #endif
             float curr_eval = board_eval(board, boardinfo);
             // INDENT_BY_DEPTH;
             // debug<<"Depth 0 "<<curr_eval<<"\n";
-            return curr_eval;
+            return {curr_eval, -1};
         }
 
 
@@ -233,16 +243,16 @@ namespace logic {
                 else if (player1_len < player2_len) debug<<"HH "<<-WIN_SCORE- depth<<"\n";
                 else debug<<"HH "<<0<<"\n";
                 
-                if (player1_len > player2_len) return WIN_SCORE+ depth;
-                else if (player1_len < player2_len) return -WIN_SCORE- depth;
-                else return 0;
+                if (player1_len > player2_len) return {WIN_SCORE+ depth, -1};
+                else if (player1_len < player2_len) return {-WIN_SCORE- depth, -1};
+                else return {0, -1};
             }
             
 
             if ((board[my_x][my_y]&PLAYER2_MASK) != 0) { //Head-Tail collision
                 INDENT_BY_DEPTH;
                 debug<<"HT "<<-WIN_SCORE- depth<<"\n";
-                return -WIN_SCORE- depth;
+                return {-WIN_SCORE- depth, -1};
             }
             
             Board new_board = board;
@@ -269,13 +279,11 @@ namespace logic {
             }
             food_count += addition_prob*MAX_AMT/100;
 
-            float score = scoremove(config, new_board, boardinfo, food_count, my_x, my_y, opp_x, opp_y, depth-1, 0, score_to_beat); //scoretobeat is 0 because it does not matter for actor 0
+            std::pair<float, int> score_move = scoremove(stats, config, new_board, boardinfo, food_count, my_x, my_y, opp_x, opp_y, depth-1, 0, score_to_beat); //scoretobeat is 0 because it does not matter for actor 0
             
             food_count -= addition_prob*MAX_AMT/100;
 
-            INDENT_BY_DEPTH;
-            debug<<"actor 2 score "<<score<<std::endl;
-            return score;
+            return score_move;
 
         }
         else if (actor == 1) {
@@ -284,13 +292,16 @@ namespace logic {
         }
 
         float best_score = -WIN_SCORE- depth;
+        int best_move = -1;
+        int best_move_ind = -1;
         if (actor == 1) best_score = WIN_SCORE+ depth;
 
         constexpr int del_x[4] = {1,-1,0,0};
         constexpr int del_y[4] = {0,0,1,-1};
         
         assert (depth*2 + actor < move_orders.size());
-        int moveorder_pos = ((depth+config.turn_num)*2+actor)%move_orders.size();
+        int moveorder_pos = (((config.max_depth-depth)+config.turn_num)*2+actor)%move_orders.size();
+        int eff_move_ind = 0; //FOR LOGGIN
         for (int move_ind = 0; move_ind<4; move_ind++)
         {
             int move = move_orders[moveorder_pos][move_ind];
@@ -310,88 +321,110 @@ namespace logic {
 
 
 
-                float score;
-                if (actor == 1) score = scoremove(config, board, boardinfo, food_count, opp_x, opp_y, new_x, new_y, depth, actor+1, best_score);
-                else score = scoremove(config, board, boardinfo, food_count, new_x, new_y, opp_x, opp_y,  depth, actor+1, best_score);
+                std::pair<float, int> score_move;
+                if (actor == 1) score_move = scoremove(stats, config, board, boardinfo, food_count, opp_x, opp_y, new_x, new_y, depth, actor+1, best_score);
+                else score_move = scoremove(stats, config, board, boardinfo, food_count, new_x, new_y, opp_x, opp_y,  depth, actor+1, best_score);
                 
 
                 INDENT_BY_DEPTH; //For debug output inside revertmove
                 revertmove(board, boardinfo, food_count, my_x, my_y, move, actor, oldtail_x, oldtail_y, amt_eaten);
 
                 INDENT_BY_DEPTH;
-                debug<<"Score "<<score<<std::endl;
+                debug<<"Score "<<score_move.first<<std::endl;
 
-                if ((actor == 0 && score >= score_to_beat) || (actor == 1 && score <= score_to_beat))
+                if ((actor == 0 && score_move.first >= score_to_beat) || (actor == 1 && score_move.first <= score_to_beat))
                 {
                     if (move_ind != 0)
                     {
-                        std::swap( move_orders[moveorder_pos][move_ind],  move_orders[moveorder_pos][move_ind-1]);
+                        for (int i = 1; i <= move_ind; i++)
+                        {
+                            std::swap( move_orders[moveorder_pos][i],  move_orders[moveorder_pos][0]);
+                        }
                     }
                     INDENT_BY_DEPTH;
-                    debug<<"Pruned return "<<score<<"\n";
+                    debug<<"Pruned return "<<score_move.first<<"\n";
+                    #ifdef LOGGER
+                    stats.num_prunes++;
+                    stats.prunes[eff_move_ind]++;
+                    stats.prunes_ply[(config.max_depth - depth)*2+actor][eff_move_ind]++;
+                    #endif
 
-                    return score;
+                    return {score_move.first, move};
                 }
 
-                if ((actor == 0 && score > best_score) || (actor == 1 && score < best_score))
+                if ((actor == 0 && score_move.first > best_score) || (actor == 1 && score_move.first < best_score))
                 {
-                    best_score = score;
+                    best_score = score_move.first;
+                    best_move = move;
+                    best_move_ind = move_ind;
                 }
+
+                eff_move_ind++;
             }
             else {
                 INDENT_BY_DEPTH;
                 debug<<"skip: new_x "<<new_x << " new_y "<<new_y<<" opp_x "<<opp_x<<" opp_y "<<opp_y<<" actor "<<actor<<" cell "<<board[new_x][new_y]<<"\n";
             }
         }
-
-        INDENT_BY_DEPTH;
-        debug<<"Returning "<<best_score<<"\n";
-
-        return best_score;
-    }
-
-    int makemove(const SearchConfig &config, Board board, BoardInfo boardinfo, int food_count, int my_x, int my_y, int opp_x, int opp_y)
-    {
-        
-        int depth = config.max_depth;
-
-        float best_score = -WIN_SCORE-depth;
-        int best_move = 0;
-
-        constexpr int del_x[4] = {1,-1,0,0};
-        constexpr int del_y[4] = {0,0,1,-1};
-
-        // static Board next_board;
-        for (int move = 0; move<4; move++)
+        if (best_move_ind != -1 && best_move_ind != 0)
         {
-            const int new_x = my_x+del_x[move];
-            const int new_y = my_y+del_y[move];
-            if (!IN_WALL(new_x) && !IN_WALL(new_y) && ((board[new_x][new_y]&(PLAYER2_MASK | PLAYER1_MASK)) == 0 || (board[new_x][new_y]&PLAYER2_MASK) == (1<<7) || ((board[my_x][my_y]&PLAYER1_MASK) != 2 && (board[new_x][new_y]&PLAYER1_MASK) == 1))) //cannot move into tail if length is 2
+            for (int i = 1; i <= best_move_ind; i++)
             {
-
-                debug<<"Trying move "<<move<<std::endl;
-
-                int oldtail_x = -1;
-                int oldtail_y = -1;
-                int amt_eaten = 0;
-                applymove(board, boardinfo, food_count, my_x, my_y, move, 0, oldtail_x, oldtail_y, amt_eaten);
-
-                float score = scoremove(config, board, boardinfo, food_count, new_x, new_y, opp_x, opp_y, depth, 1, best_score);
-                
-                INDENT_BY_DEPTH;
-                revertmove(board, boardinfo, food_count, my_x, my_y, move, 0, oldtail_x, oldtail_y, amt_eaten);
-                
-                debug<<"Score "<<score<<std::endl;
-                if (score > best_score)
-                {
-                    best_score = score;
-                    best_move = move; 
-                }
-
+                std::swap( move_orders[moveorder_pos][i],  move_orders[moveorder_pos][0]);
             }
         }
+        INDENT_BY_DEPTH;
+        debug<<"Returning "<<best_score<<"\n";
+        #ifdef LOGGER
+        stats.no_prunes++;
+        stats.prunes_ply[(config.max_depth - depth)*2+actor][4]++;
+        #endif
 
-        debug<<"Returning move "<<best_move<<std::endl;
-        return best_move;
+        return {best_score, best_move};
     }
+
+//     int makemove(Stats &stats, const SearchConfig &config, Board board, BoardInfo boardinfo, int food_count, int my_x, int my_y, int opp_x, int opp_y)
+//     {
+        
+//         int depth = config.max_depth;
+
+//         float best_score = -WIN_SCORE-depth;
+//         int best_move = 0;
+
+//         constexpr int del_x[4] = {1,-1,0,0};
+//         constexpr int del_y[4] = {0,0,1,-1};
+
+//         // static Board next_board;
+//         for (int move = 0; move<4; move++)
+//         {
+//             const int new_x = my_x+del_x[move];
+//             const int new_y = my_y+del_y[move];
+//             if (!IN_WALL(new_x) && !IN_WALL(new_y) && ((board[new_x][new_y]&(PLAYER2_MASK | PLAYER1_MASK)) == 0 || (board[new_x][new_y]&PLAYER2_MASK) == (1<<7) || ((board[my_x][my_y]&PLAYER1_MASK) != 2 && (board[new_x][new_y]&PLAYER1_MASK) == 1))) //cannot move into tail if length is 2
+//             {
+
+//                 debug<<"Trying move "<<move<<std::endl;
+
+//                 int oldtail_x = -1;
+//                 int oldtail_y = -1;
+//                 int amt_eaten = 0;
+//                 applymove(board, boardinfo, food_count, my_x, my_y, move, 0, oldtail_x, oldtail_y, amt_eaten);
+
+//                 float score = scoremove(stats, config, board, boardinfo, food_count, new_x, new_y, opp_x, opp_y, depth, 1, best_score);
+                
+//                 INDENT_BY_DEPTH;
+//                 revertmove(board, boardinfo, food_count, my_x, my_y, move, 0, oldtail_x, oldtail_y, amt_eaten);
+                
+//                 debug<<"Score "<<score<<std::endl;
+//                 if (score > best_score)
+//                 {
+//                     best_score = score;
+//                     best_move = move; 
+//                 }
+
+//             }
+//         }
+
+//         debug<<"Returning move "<<best_move<<std::endl;
+//         return best_move;
+//     }
 }

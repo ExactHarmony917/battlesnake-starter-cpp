@@ -45,4 +45,5 @@ fi
 ../battlesnake_1.2.3_Linux_x86_64/battlesnake play \
     --name "s1" --url http://localhost:10000 \
     --name "s2" --url http://localhost:10001 \
-    -g standard -v --browser -t 2000 
+    -g standard -v --browser -t 2000000 
+    # --seed 1796632848959836681

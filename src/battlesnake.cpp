@@ -35,9 +35,13 @@ namespace battlesnake {
         const logic::SearchConfig config {
             .foodspawnChance = gameState.game.ruleset.settings.foodspawnChance,
             .minfood = gameState.game.ruleset.settings.minimumFood,
-            .max_depth = 8,
+            .max_depth = 9,
             .turn_num = gameState.turn
         };
+
+        if (true) //Do only one turn for debugging purposes
+        {
+
 
         std::cout<<my_x<<" "<<my_y<<" "<<opp_x<<" "<<opp_y<<std::endl;
         for (int x = 0; x < 11; x++)
@@ -49,9 +53,27 @@ namespace battlesnake {
             std::cout<<std::endl;
         }
 
+        logic::Stats stats;
 
-        int move = logic::makemove(config, board, boardinfo, food_count, my_x, my_y, opp_x, opp_y);
+        int move = logic::scoremove(stats, config, board, boardinfo, food_count, my_x, my_y, opp_x, opp_y,config.max_depth,0, logic::WIN_SCORE+config.max_depth).second;
 
+        std::cout <<
+        "\nno_prunes " << stats.no_prunes <<
+        "\nnum_prunes " << stats.num_prunes <<
+        "\nnum_entry_scoremove " << stats.num_entry_scoremove <<
+        "\nnum_evals " << stats.num_evals <<
+        "\nprunes at first,second,third,fourth move" << stats.prunes[0] << " " << stats.prunes[1] <<" " << stats.prunes[2] <<" " << stats.prunes[3] << std::endl;
+        std::cout<<"no_prune + prune "<<stats.no_prunes+stats.num_prunes<<"\n";
+        std::cout<<"First prunes ratio "<< (float) stats.prunes[0] / stats.num_prunes <<std::endl;
+
+        for (int i = 0; i < 30; i++)
+        {
+            for (int j = 0; j < 5; j++)
+            {
+                std::cout<<stats.prunes_ply[i][j]<<" ";
+            }
+            std::cout<<"\n";
+        }
         // Create response object
         std::cout<<"move "<<move<<std::endl;
         json response{};
@@ -62,6 +84,16 @@ namespace battlesnake {
         response["shout"] = "Just going up";
 
         return response.dump();
+        }
+        else 
+        {
+            json response{};
+
+            response["move"] = "right";
+            response["shout"] = "Just going up";
+            return response.dump();
+
+        }
     }
 
     std::string BattleSnake::Start() {

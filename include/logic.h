@@ -37,10 +37,21 @@ namespace logic {
         PlayerData player2data;
     };
 
+    struct Stats
+    {
+        int num_entry_scoremove {0};
+        int num_evals {0};
+        int num_prunes {0};
+        int prunes[4] {0,0,0,0};
+        int prunes_ply[30][5] = {};
+        int no_prunes {0};
+    };
+
 
     void make_board(battlesnake::Board b, Board &board, BoardInfo &boardinfo, int &food_count, std::string you_id, size_t turn);
-    int makemove(const SearchConfig &config, Board board, BoardInfo boardinfo, int food_count, int my_x, int my_y, int opp_x, int opp_y);
-
+    // int makemove(Stats &stats, const SearchConfig &config, Board board, BoardInfo boardinfo, int food_count, int my_x, int my_y, int opp_x, int opp_y);
+    std::pair<float, int> scoremove(Stats &stats, const SearchConfig &config, Board &board, BoardInfo &boardinfo, int &food_count,
+        int my_x, int my_y, int opp_x, int opp_y, int depth, int actor, float score_to_beat);
 
 }
 

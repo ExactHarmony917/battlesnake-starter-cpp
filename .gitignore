@@ -2,3 +2,5 @@
 cmake-build-*
 build
 .vscode
+snake1out.txt
+snake2out.txt
