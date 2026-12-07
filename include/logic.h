@@ -22,6 +22,8 @@ namespace logic {
     struct SearchConfig {
         int foodspawnChance; //0 to 100
         int minfood;
+        int max_depth;
+        int turn_num;
     };
 
     struct PlayerData {

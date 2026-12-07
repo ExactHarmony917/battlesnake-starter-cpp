@@ -34,7 +34,9 @@ namespace battlesnake {
 
         const logic::SearchConfig config {
             .foodspawnChance = gameState.game.ruleset.settings.foodspawnChance,
-            .minfood = gameState.game.ruleset.settings.minimumFood
+            .minfood = gameState.game.ruleset.settings.minimumFood,
+            .max_depth = 8,
+            .turn_num = gameState.turn
         };
 
         std::cout<<my_x<<" "<<my_y<<" "<<opp_x<<" "<<opp_y<<std::endl;

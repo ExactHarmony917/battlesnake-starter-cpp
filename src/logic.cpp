@@ -9,7 +9,7 @@
 
 namespace logic {
 
-    // #define DEBUG
+    #undef DEBUG
 
     #ifdef DEBUG
         #define debug std::cout
@@ -17,6 +17,8 @@ namespace logic {
         #define debug if constexpr (true) {} else std::cout
     #endif
 
+    #define DEBUG
+    
     #define IN_WALL(x_or_y) (x_or_y == -1 || x_or_y == 11)
     #define PLAYER_VAL(cell, actor) (actor == 0 ? cell & PLAYER1_MASK : (cell & PLAYER2_MASK) >> 7)
     #define INDENT_BY_DEPTH for (int i = 0; i < (7-depth); i++) { debug<<"\t";}
@@ -66,20 +68,10 @@ namespace logic {
     {
         int score_self = 0;
         int score_opp = 0;
-        // for (int x = 0; x < 11; x++)
-        // {
-        //     for (int y = 0; y < 11; y++)
-        //     {
-        //         score_self = std::max(score_self, PLAYER_VAL(board[x][y], 0));
-        //         score_opp = std::max(score_opp, PLAYER_VAL(board[x][y], 1));
-        //     }
-        // }
 
         score_self += boardinfo.player1data.known_length*MAX_AMT + boardinfo.player1data.expected_food;
         score_opp += boardinfo.player2data.known_length*MAX_AMT + boardinfo.player2data.expected_food;
 
-        // debug<<"this "<<score_self<<" "<<score_opp<<"\n";
-        // PRINT_BOARD(board);
         return score_self - score_opp;
     }
 
@@ -89,6 +81,7 @@ namespace logic {
     //assume 11x11 board, assume move is valid.
     int applymove(Board &board, BoardInfo &boardinfo, int &food_count, const int my_x, const int my_y, const int move, const int actor, int &oldtail_x, int &oldtail_y, int &amt_eaten)
     {
+        assert(0 <= move && move <= 3);
         unsigned int snake_len = 0;
         constexpr int del_x[4] = {1,-1,0,0};
         constexpr int del_y[4] = {0,0,1,-1};
@@ -96,7 +89,6 @@ namespace logic {
         int new_x = my_x + del_x[move];
         int new_y = my_y + del_y[move];
 
-        // bool has_food = (board[new_x][new_y] & FOOD_MASK);
         amt_eaten = (board[new_x][new_y]&AMT_MASK)>>15;
 
         food_count -= amt_eaten;
@@ -147,8 +139,8 @@ namespace logic {
     int revertmove(Board &board, BoardInfo &boardinfo, int &food_count, const int my_x, const int my_y, const int move, const int actor, int oldtail_x, int oldtail_y, int amt_eaten)
     {
         debug<<"revert " << oldtail_x <<" "<< oldtail_y <<" "<< amt_eaten <<std::endl;
-        // assert(0 <= oldtail_x <= 10);
-        // assert(0 <= oldtail_y <= 10);
+        assert(-1 <= oldtail_x && oldtail_x <= 10);
+        assert(-1 <= oldtail_y && oldtail_y <= 10);
         food_count += amt_eaten;
 
         constexpr int del_x[4] = {1,-1,0,0};  
@@ -196,11 +188,10 @@ namespace logic {
 
         if (oldtail_x != -1)
         {
+            assert(oldtail_y != -1);
             board[oldtail_x][oldtail_y] = 1<<(7*actor); //Equal to is ok here cause there could not have been any food at the tail
         }
 
-        
-        // debug<<"revert done" <<std::endl;
         return 0;
     }
     
@@ -208,6 +199,16 @@ namespace logic {
     float scoremove(const SearchConfig &config, Board &board, BoardInfo &boardinfo, int &food_count, int my_x, int my_y, int opp_x, int opp_y, int depth, int actor, float score_to_beat)
     {
         
+        static std::array<std::array<int, 4>, 40> move_orders;
+        static bool first_call = true;
+
+        if (first_call) {  //First call
+            for (int i = 0; i < move_orders.size(); i++) {
+                move_orders[i] = {0,1,2,3};
+            }
+            first_call = false;
+        }
+
         if (depth == 0)
         {
             float curr_eval = board_eval(board, boardinfo);
@@ -215,15 +216,13 @@ namespace logic {
             // debug<<"Depth 0 "<<curr_eval<<"\n";
             return curr_eval;
         }
-        // static Board next_boards[10];
-        // Board &next_board = next_boards[(depth-1)*3 + actor];
+
 
         if (actor == 2)
+        //Check head-head collision
+        //Check head-tail collision
+        //Populate Probabilities
         {
-            //Check head-head collision
-            //Check head-tail collision
-            //Call food spawner
-            //repeat for each
 
             int player1_len = boardinfo.player1data.known_length*MAX_AMT + boardinfo.player1data.expected_food; //TODO IMP NOTE: THIS MEANS THAT IT WOULD TRY TO HEAD BUTT EVEN IF THERE IS SLIGHT PROBABILITY OF WINNING OVER DRAW.
             int player2_len = boardinfo.player2data.known_length*MAX_AMT + boardinfo.player2data.expected_food;
@@ -246,12 +245,10 @@ namespace logic {
                 return -WIN_SCORE- depth;
             }
             
-            Board board2 = board;
+            Board new_board = board;
             
-            // Cell old_amt_my =  board[my_x][my_y] & AMT_MASK;
-            // Cell old_amt_opp =  board[opp_x][opp_y] & AMT_MASK;
-            board[my_x][my_y] &= ~AMT_MASK;
-            board[opp_x][opp_y] &= ~AMT_MASK;
+            new_board[my_x][my_y] &= ~AMT_MASK;
+            new_board[opp_x][opp_y] &= ~AMT_MASK;
             
             int avail_spaces = (121 - boardinfo.player1data.known_length - boardinfo.player2data.known_length)*MAX_AMT - food_count;
             int addition_prob = config.foodspawnChance;
@@ -264,43 +261,17 @@ namespace logic {
             {
                 for (int y = 0; y < 11; y++)
                 {
-                    if ((board[x][y]&(PLAYER1_MASK | PLAYER2_MASK)) == 0)
+                    if ((new_board[x][y]&(PLAYER1_MASK | PLAYER2_MASK)) == 0)
                     {
-                        board[x][y] += (((int) MAX_AMT - ((board[x][y]&AMT_MASK)>>15))*addition_prob/(avail_spaces*100))<<15;
+                        new_board[x][y] += (((int) MAX_AMT - ((new_board[x][y]&AMT_MASK)>>15))*addition_prob/(avail_spaces*100))<<15;
                     }
                 }
             }
             food_count += addition_prob*MAX_AMT/100;
 
-            float score = scoremove(config, board, boardinfo, food_count, my_x, my_y, opp_x, opp_y, depth-1, 0, score_to_beat); //scoretobeat is 0 because it does not matter for actor 0
+            float score = scoremove(config, new_board, boardinfo, food_count, my_x, my_y, opp_x, opp_y, depth-1, 0, score_to_beat); //scoretobeat is 0 because it does not matter for actor 0
             
             food_count -= addition_prob*MAX_AMT/100;
-
-            // for (int x = 0; x < 11; x++)
-            // {
-            //     for (int y = 0; y < 11; y++)
-            //     {
-            //         if ((board[x][y]&(PLAYER1_MASK | PLAYER2_MASK)) == 0)
-            //         {
-            //             Cell old_amt = ((((int) 100*avail_spaces*((board[x][y]&AMT_MASK)>>15) - (int) MAX_AMT*addition_prob)/(100*avail_spaces-addition_prob)))<<15;
-            //             // if (old_amt > (MAX_AMT<<15)) old_amt = MAX_AMT<<15;
-            //             board[x][y] &= ~AMT_MASK;
-            //             board[x][y] |= old_amt;
-                        
-            //             // assert(board[x][y] == board2[x][y]);
-            //         }
-            //     }
-            // }
-            // PRINT_BOARD(board);
-            // PRINT_BOARD(board2);
-            // std::cout<<std::endl;
-            // assert(board2 == board);
-            
-            // board[my_x][my_y] |= old_amt_my;
-            // board[opp_x][opp_y] |= old_amt_opp;
-            
-            board = board2;
-            
 
             INDENT_BY_DEPTH;
             debug<<"actor 2 score "<<score<<std::endl;
@@ -317,11 +288,12 @@ namespace logic {
 
         constexpr int del_x[4] = {1,-1,0,0};
         constexpr int del_y[4] = {0,0,1,-1};
-
         
-
-        for (int move = 0; move<4; move++)
+        assert (depth*2 + actor < move_orders.size());
+        int moveorder_pos = ((depth+config.turn_num)*2+actor)%move_orders.size();
+        for (int move_ind = 0; move_ind<4; move_ind++)
         {
+            int move = move_orders[moveorder_pos][move_ind];
             int new_x = my_x+del_x[move];
             int new_y = my_y+del_y[move];
             if (!IN_WALL(new_x) && !IN_WALL(new_y) && ((board[new_x][new_y]&(PLAYER2_MASK | PLAYER1_MASK)) == 0
@@ -330,31 +302,36 @@ namespace logic {
             {
                 INDENT_BY_DEPTH;
                 debug<<"Trying move "<<move<<std::endl;
+
                 int oldtail_x = -1;
                 int oldtail_y = -1;
                 int amt_eaten = 0;
                 applymove(board, boardinfo, food_count, my_x, my_y, move, actor, oldtail_x, oldtail_y, amt_eaten);
-                if (actor == 1) {
-                    std::swap(new_x, opp_x);
-                    std::swap(new_y, opp_y);
-                }
-                float score = scoremove(config, board, boardinfo, food_count, new_x, new_y, opp_x, opp_y, depth, actor+1, best_score);
-                if (actor == 1) {
-                    std::swap(new_x, opp_x);
-                    std::swap(new_y, opp_y);
-                }
-                INDENT_BY_DEPTH;
+
+
+
+                float score;
+                if (actor == 1) score = scoremove(config, board, boardinfo, food_count, opp_x, opp_y, new_x, new_y, depth, actor+1, best_score);
+                else score = scoremove(config, board, boardinfo, food_count, new_x, new_y, opp_x, opp_y,  depth, actor+1, best_score);
+                
+
+                INDENT_BY_DEPTH; //For debug output inside revertmove
                 revertmove(board, boardinfo, food_count, my_x, my_y, move, actor, oldtail_x, oldtail_y, amt_eaten);
+
                 INDENT_BY_DEPTH;
                 debug<<"Score "<<score<<std::endl;
 
                 if ((actor == 0 && score >= score_to_beat) || (actor == 1 && score <= score_to_beat))
                 {
+                    if (move_ind != 0)
+                    {
+                        std::swap( move_orders[moveorder_pos][move_ind],  move_orders[moveorder_pos][move_ind-1]);
+                    }
                     INDENT_BY_DEPTH;
                     debug<<"Pruned return "<<score<<"\n";
+
                     return score;
                 }
-
 
                 if ((actor == 0 && score > best_score) || (actor == 1 && score < best_score))
                 {
@@ -366,17 +343,19 @@ namespace logic {
                 debug<<"skip: new_x "<<new_x << " new_y "<<new_y<<" opp_x "<<opp_x<<" opp_y "<<opp_y<<" actor "<<actor<<" cell "<<board[new_x][new_y]<<"\n";
             }
         }
+
         INDENT_BY_DEPTH;
         debug<<"Returning "<<best_score<<"\n";
+
         return best_score;
     }
 
     int makemove(const SearchConfig &config, Board board, BoardInfo boardinfo, int food_count, int my_x, int my_y, int opp_x, int opp_y)
     {
         
-        constexpr int depth = 7;
+        int depth = config.max_depth;
 
-        float best_score = -WIN_SCORE-depth-1;
+        float best_score = -WIN_SCORE-depth;
         int best_move = 0;
 
         constexpr int del_x[4] = {1,-1,0,0};
@@ -389,26 +368,30 @@ namespace logic {
             const int new_y = my_y+del_y[move];
             if (!IN_WALL(new_x) && !IN_WALL(new_y) && ((board[new_x][new_y]&(PLAYER2_MASK | PLAYER1_MASK)) == 0 || (board[new_x][new_y]&PLAYER2_MASK) == (1<<7) || ((board[my_x][my_y]&PLAYER1_MASK) != 2 && (board[new_x][new_y]&PLAYER1_MASK) == 1))) //cannot move into tail if length is 2
             {
-                // PRINT_BOARD(board);
-                std::cout<<"Trying move "<<move<<std::endl;
+
+                debug<<"Trying move "<<move<<std::endl;
+
                 int oldtail_x = -1;
                 int oldtail_y = -1;
                 int amt_eaten = 0;
                 applymove(board, boardinfo, food_count, my_x, my_y, move, 0, oldtail_x, oldtail_y, amt_eaten);
+
                 float score = scoremove(config, board, boardinfo, food_count, new_x, new_y, opp_x, opp_y, depth, 1, best_score);
+                
                 INDENT_BY_DEPTH;
                 revertmove(board, boardinfo, food_count, my_x, my_y, move, 0, oldtail_x, oldtail_y, amt_eaten);
-                // PRINT_BOARD(board);
+                
                 debug<<"Score "<<score<<std::endl;
                 if (score > best_score)
                 {
                     best_score = score;
                     best_move = move; 
                 }
-                debug<<"best_move "<<best_move<<std::endl;
+
             }
         }
-        debug<<"returning move "<<best_move<<std::endl;
+
+        debug<<"Returning move "<<best_move<<std::endl;
         return best_move;
     }
 }
