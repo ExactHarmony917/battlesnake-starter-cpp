@@ -245,7 +245,7 @@ namespace logic {
     static_assert(std::is_trivially_copyable_v<FBoard>);
     static_assert(sizeof(FBoard) == 704);
 
-    
+    static_assert(Fix::K == 24, "EXP table and CAP assume K = 24"); 
 
     //Claude thankyou ends here
 

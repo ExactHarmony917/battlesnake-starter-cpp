@@ -105,6 +105,6 @@ fi
     --name "s1" --url http://localhost:10000 \
     --name "s2" --url http://localhost:10001 \
     -g standard -v --browser -t 2000000  \
-    --seed 1796756267924050029
+    # --seed 1796756267924050029
     # --seed 1796632848959836681
     # --name "s2" --url https://battlesnake-cpp.onrender.com \

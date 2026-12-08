@@ -45,8 +45,9 @@ namespace logic {
         FBoard fboard;
         for (auto c: b.food)
         {
-            boardinfo.foodboard[Grid::pos(c.x,c.y)] = 1;
+            fboard[Grid::pos(c.x,c.y)] = 1;
         }
+        boardinfo.foodboard.from_fix(fboard);
         for (auto s: b.snakes)
         {
             int me = (s.id == you_id);
@@ -96,7 +97,7 @@ namespace logic {
         PlayerData &pdata = (actor == 0) ? playerinfo.player1data : playerinfo.player2data;
 
         uint8_t new_pos = my_pos + Grid::MOVE[move]; 
-        amt_eaten = boardinfo.foodboard[new_pos];
+        amt_eaten = boardinfo.foodboard.get(new_pos);
         
         bool food_eaten = ((amt_eaten + pdata.expected_food) >= 1);
         // ate_food = food_eaten;
@@ -217,31 +218,40 @@ namespace logic {
                 return {-WIN_SCORE- depth, -1};
             }
             
-            BoardInfo new_boardinfo = boardinfo;
+            // BoardInfo new_boardinfo = boardinfo;
             
-            new_boardinfo.foodboard[my_pos] = 0;
-            new_boardinfo.foodboard[opp_pos] = 0;
+            int32_t old_mypos_val = boardinfo.foodboard.reset(my_pos); //Set food at my pos to 0
+            int32_t old_opppos_val = boardinfo.foodboard.reset(opp_pos); //Set food at opp pos to 0
             
-            Fix avail_spaces = (121 - playerinfo.player1data.known_length - playerinfo.player2data.known_length) - new_boardinfo.foodcount;
+            Fix avail_spaces = (121 - playerinfo.player1data.known_length - playerinfo.player2data.known_length) - boardinfo.foodcount; //foodcount was precalculated so no need to worry about change due to above 2 lines
+            assert(avail_spaces >= 1);
             int addition_prob = config.foodspawnChance; //Probability is provided as integer out of 100
-            if (new_boardinfo.foodcount < config.minfood)
+            if (boardinfo.foodcount < config.minfood) //Probability is certain if current food count is less than minfood, else use given probability
             {
                 addition_prob = 100;
-                new_boardinfo.foodcount += 1;
             }
-            else new_boardinfo.foodcount += Fix(addition_prob)/100; 
+            Fix foodcount_increase = Fix::ratio(addition_prob,100,1);
+            boardinfo.foodcount += foodcount_increase; 
+            
             Fix multiplier = Fix::ratio(addition_prob, 100, avail_spaces);
-            assert(avail_spaces >= 1);
-            
-            for (int pos = 0; pos < FBoard::PAD; pos++)
-            {
-                new_boardinfo.foodboard[pos] += (1 - new_boardinfo.foodboard[pos])*multiplier;
-            }
-            new_boardinfo.foodboard[playerinfo.player1data.body.tail_pos()] = 0;
-            new_boardinfo.foodboard[playerinfo.player2data.body.tail_pos()] = 0;
+            const int32_t w = LazyFood::make_w(multiplier.toDouble());
+            boardinfo.foodboard.grow(w);
 
-            std::pair<float, int> score_move = scoremove(stats, config, new_boardinfo, playerinfo, my_pos,opp_pos, depth-1, 0, score_to_beat); 
+            uint8_t p1_tailpos = playerinfo.player1data.body.tail_pos();
+            uint8_t p2_tailpos = playerinfo.player2data.body.tail_pos();
+            int32_t old_p1tail_val = boardinfo.foodboard.reset(p1_tailpos); //Ensure that food was never inside body by clearing out at tail.
+            int32_t old_p2tail_val = boardinfo.foodboard.reset(p2_tailpos);
             
+            std::pair<float, int> score_move = scoremove(stats, config, boardinfo, playerinfo, my_pos,opp_pos, depth-1, 0, score_to_beat); 
+            
+            boardinfo.foodboard.restore(p2_tailpos, old_p2tail_val);
+            boardinfo.foodboard.restore(p1_tailpos, old_p1tail_val);
+
+            boardinfo.foodboard.ungrow(w);
+            boardinfo.foodcount -= foodcount_increase;
+
+            boardinfo.foodboard.restore(my_pos, old_mypos_val);
+            boardinfo.foodboard.restore(opp_pos, old_opppos_val);
 
             return score_move;
 

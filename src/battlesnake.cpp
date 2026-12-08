@@ -33,7 +33,7 @@ namespace battlesnake {
         const logic::SearchConfig config {
             .foodspawnChance = gameState.game.ruleset.settings.foodspawnChance,
             .minfood = gameState.game.ruleset.settings.minimumFood,
-            .max_depth = 11,
+            .max_depth = 12,
             .turn_num = gameState.turn
         };
 
