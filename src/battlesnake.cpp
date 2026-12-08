@@ -22,58 +22,47 @@ namespace battlesnake {
         auto const gameState = GameState(std::move(state));
 
         //TODO: Decide how to move
-        logic::Board board = {};
-        logic::BoardInfo boardinfo = {};
-        int food_count;
-        logic::make_board(gameState.board, board, boardinfo, food_count,gameState.you.id, gameState.turn);
-        bool flag = (gameState.you.id == gameState.board.snakes[0].id);
-        int my_x = gameState.board.snakes[1-flag].body[0].x;
-        int my_y = gameState.board.snakes[1-flag].body[0].y;
-        int opp_x = gameState.board.snakes[flag].body[0].x;
-        int opp_y = gameState.board.snakes[flag].body[0].y;
+        logic::Board posboard;
+        logic::BoardInfo boardinfo {.posboard = posboard};
+        logic::PlayerInfo playerinfo;
+        logic::make_board(gameState.board, boardinfo, playerinfo,gameState.you.id, gameState.turn);
+
+        uint8_t my_pos = playerinfo.player1data.body.head_pos();
+        uint8_t opp_pos = playerinfo.player2data.body.head_pos();
 
         const logic::SearchConfig config {
             .foodspawnChance = gameState.game.ruleset.settings.foodspawnChance,
             .minfood = gameState.game.ruleset.settings.minimumFood,
-            .max_depth = 9,
+            .max_depth = 11,
             .turn_num = gameState.turn
         };
 
         if (true) //Do only one turn for debugging purposes
         {
-
-
-        std::cout<<my_x<<" "<<my_y<<" "<<opp_x<<" "<<opp_y<<std::endl;
-        for (int x = 0; x < 11; x++)
-        {
-            for (int y = 0; y < 11; y++)
-            {
-                std::cout<<board[x][y]<<" ";
-            }
-            std::cout<<std::endl;
-        }
+        std::cout<<(int) my_pos<<logic::Grid::x_of(my_pos)<<" "<<logic::Grid::y_of(my_pos)<<" "<<(int) opp_pos<<"\n";
+        
 
         logic::Stats stats;
 
-        int move = logic::scoremove(stats, config, board, boardinfo, food_count, my_x, my_y, opp_x, opp_y,config.max_depth,0, logic::WIN_SCORE+config.max_depth).second;
+        int move = logic::scoremove(stats, config, boardinfo, playerinfo, my_pos, opp_pos, config.max_depth,0, logic::WIN_SCORE+config.max_depth).second;
 
-        std::cout <<
-        "\nno_prunes " << stats.no_prunes <<
-        "\nnum_prunes " << stats.num_prunes <<
-        "\nnum_entry_scoremove " << stats.num_entry_scoremove <<
-        "\nnum_evals " << stats.num_evals <<
-        "\nprunes at first,second,third,fourth move" << stats.prunes[0] << " " << stats.prunes[1] <<" " << stats.prunes[2] <<" " << stats.prunes[3] << std::endl;
-        std::cout<<"no_prune + prune "<<stats.no_prunes+stats.num_prunes<<"\n";
-        std::cout<<"First prunes ratio "<< (float) stats.prunes[0] / stats.num_prunes <<std::endl;
+        // std::cout <<
+        // "\nno_prunes " << stats.no_prunes <<
+        // "\nnum_prunes " << stats.num_prunes <<
+        // "\nnum_entry_scoremove " << stats.num_entry_scoremove <<
+        // "\nnum_evals " << stats.num_evals <<
+        // "\nprunes at first,second,third,fourth move" << stats.prunes[0] << " " << stats.prunes[1] <<" " << stats.prunes[2] <<" " << stats.prunes[3] << std::endl;
+        // std::cout<<"no_prune + prune "<<stats.no_prunes+stats.num_prunes<<"\n";
+        // std::cout<<"First prunes ratio "<< (float) stats.prunes[0] / stats.num_prunes <<std::endl;
 
-        for (int i = 0; i < 30; i++)
-        {
-            for (int j = 0; j < 5; j++)
-            {
-                std::cout<<stats.prunes_ply[i][j]<<" ";
-            }
-            std::cout<<"\n";
-        }
+        // for (int i = 0; i < 30; i++)
+        // {
+        //     for (int j = 0; j < 5; j++)
+        //     {
+        //         std::cout<<stats.prunes_ply[i][j]<<" ";
+        //     }
+        //     std::cout<<"\n";
+        // }
         // Create response object
         std::cout<<"move "<<move<<std::endl;
         json response{};

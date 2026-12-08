@@ -1,5 +1,6 @@
 #include "logic.h"
 #include "battlesnake.h"
+#include <cstdint>
 #include <iostream>
 #include <iomanip>
 #include <ostream>
@@ -10,7 +11,7 @@
 namespace logic {
 
     // #define MY_DEBUG
-    #define LOGGER
+    // #define LOGGER
 
     #ifdef MY_DEBUG
         #define debug std::cout
@@ -38,177 +39,138 @@ namespace logic {
 
 
 
-    void make_board(battlesnake::Board b, Board &board, BoardInfo &boardinfo, int &food_count, std::string you_id, size_t turn)
+    void make_board(battlesnake::Board b, BoardInfo &boardinfo, PlayerInfo &playerinfo, std::string you_id, size_t turn)
     {
-        food_count = b.food.size()*MAX_AMT;
+        boardinfo.foodcount = (int)b.food.size();
+        FBoard fboard;
         for (auto c: b.food)
         {
-            board[c.x][c.y] = AMT_MASK;
+            boardinfo.foodboard[Grid::pos(c.x,c.y)] = 1;
         }
         for (auto s: b.snakes)
         {
-            bool me = (s.id == you_id);
+            int me = (s.id == you_id);
             size_t length = s.body.size();
-            if (me) boardinfo.player1data.known_length = s.body.size();
-            else boardinfo.player2data.known_length = s.body.size();
+            PlayerData &pdata = me ? playerinfo.player1data : playerinfo.player2data;
+
+            pdata.known_length = s.body.size();
+            pdata.body.tail_ind = 0;
+            pdata.body.head_ind = s.body.size() - 1;
 
             for (size_t i = 0; i <length; i++)
             {
-                if (board[s.body[i].x][s.body[i].y] == 0)
-                    board[s.body[i].x][s.body[i].y] = (length-i)<<(me ? 0 : 7);
+                uint8_t pos = Grid::pos(s.body[length-i-1].x, s.body[length-i-1].y);
+                boardinfo.posboard[pos] = (2-me); //1 or 2
+                pdata.body.body[i] = pos;
             }
+
+            pdata.expected_food = 0;
+            pdata.expected_length = 0;
         }
-        boardinfo.player1data.expected_food = 0;
-        boardinfo.player1data.expected_length = 0;
-        boardinfo.player2data.expected_food = 0;
-        boardinfo.player2data.expected_length = 0;
-        PRINT_BOARD(board);
+        // boardinfo.posboard.print(true);
+        // boardinfo.foodboard.print();
+        #ifdef MY_DEBUG
+        #endif
     }
 
     //TODO
-    float board_eval(const Board &board, const BoardInfo &boardinfo)
+    float board_eval(const BoardInfo &boardinfo, const PlayerInfo &playerinfo)
     {
-        int score_self = 0;
-        int score_opp = 0;
+        float score_self = 0;
+        float score_opp = 0;
 
-        score_self += boardinfo.player1data.known_length*MAX_AMT + boardinfo.player1data.expected_food;
-        score_opp += boardinfo.player2data.known_length*MAX_AMT + boardinfo.player2data.expected_food;
+        score_self += playerinfo.player1data.known_length + playerinfo.player1data.expected_food.toFloat();
+        score_opp += playerinfo.player2data.known_length + playerinfo.player2data.expected_food.toFloat();
 
         return score_self - score_opp;
     }
 
 
 
-
+    //TODO FLoat operations have errors. check equal to 1 and other conditions properly.
     //assume 11x11 board, assume move is valid.
-    int applymove(Board &board, BoardInfo &boardinfo, int &food_count, const int my_x, const int my_y, const int move, const int actor, int &oldtail_x, int &oldtail_y, int &amt_eaten)
+    void applymove(BoardInfo &boardinfo, PlayerInfo &playerinfo, const uint8_t my_pos, const int move, const int actor, uint8_t &oldtail_pos, Fix &amt_eaten)//, bool &ate_food, uint8_t &oldtailpos_value)
     {
         assert(0 <= move && move <= 3);
-        unsigned int snake_len = 0;
-        constexpr int del_x[4] = {1,-1,0,0};
-        constexpr int del_y[4] = {0,0,1,-1};
+        
+        PlayerData &pdata = (actor == 0) ? playerinfo.player1data : playerinfo.player2data;
 
-        int new_x = my_x + del_x[move];
-        int new_y = my_y + del_y[move];
+        uint8_t new_pos = my_pos + Grid::MOVE[move]; 
+        amt_eaten = boardinfo.foodboard[new_pos];
+        
+        bool food_eaten = ((amt_eaten + pdata.expected_food) >= 1);
+        // ate_food = food_eaten;
+        pdata.expected_food += amt_eaten - food_eaten;
+        pdata.known_length += food_eaten;
+        
+        oldtail_pos = pdata.body.add_val(new_pos,  food_eaten);
 
-        amt_eaten = (board[new_x][new_y]&AMT_MASK)>>15;
-
-        food_count -= amt_eaten;
-
-        int new_amt;
-        if (actor == 0)
+        // oldtailpos_value = boardinfo.posboard[oldtail_pos];
+        if (oldtail_pos != pdata.body.tail_pos())
         {
-            new_amt = boardinfo.player1data.expected_food + amt_eaten;
+            boardinfo.posboard[oldtail_pos] ^= (1<<actor);
         }
-        else {
-            new_amt = boardinfo.player2data.expected_food + amt_eaten;
-        }
-        bool length_added = (new_amt >= MAX_AMT);
-        new_amt %= MAX_AMT;
-        if (actor == 0)
-        {
-            boardinfo.player1data.expected_food = new_amt;
-            boardinfo.player1data.known_length += length_added;
-            snake_len = boardinfo.player1data.known_length;
-        }
-        else {
-            boardinfo.player2data.expected_food = new_amt;
-            boardinfo.player2data.known_length += length_added;
-            snake_len = boardinfo.player2data.known_length;
-        }
+        boardinfo.posboard[new_pos] |= (1<<actor); //1 if self, 2 if opp 3 if both are here.
 
-        for (int x = 0; x < 11; x++)
-        {
-            for (int y = 0; y < 11; y++)
-            {
-                if (PLAYER_VAL(board[x][y], actor) != 0)
-                {
-                    if (PLAYER_VAL(board[x][y], actor) == 1) //For reverting later
-                    {
-                        oldtail_x = x;
-                        oldtail_y = y;
-                    }
-                    if (!length_added || PLAYER_VAL(board[x][y], actor) == 1) board[x][y] -= 1<<(7*actor);
-                }
-            }
-        }
-        assert(PLAYER_VAL(board[new_x][new_y], actor) == 0);
-        board[new_x][new_y] += (snake_len+length_added)<<(7*actor);
+        boardinfo.foodcount -= amt_eaten;
 
-        return 0;
+        // for (auto i = pdata.body.begin(); i != pdata.body.end(); i++)
+        // {
+        //     if (!(boardinfo.posboard[*i] & (1<<actor)))
+        //     {
+        //         std::cout<<"Issue here"<<std::endl;
+        //         pdata.body.print();
+        //         boardinfo.posboard.print(true);
+        //         std::cout<<"Actor "<<actor<<"\n";
+        //         std::cout<<"ate food "<<food_eaten<<"\n";
+        //         std::cout<<"new pos "<<(int) new_pos<<"\n";
+        //         std::cout<<"oldtail_pos "<<(int) oldtail_pos<<"\n";
+        //         std::cout<<"oldtailpos_value "<<(int) oldtailpos_value<<"\n";
+        //         std::cout<<"boardinfo.posboard[new_pos] "<<(int) boardinfo.posboard[new_pos]<<"\n";
+        //         std::cout<<"boardinfo.posboard[new_pos] | (1<<actor)"<<(int) (boardinfo.posboard[new_pos] | (1<<actor))<<"\n";
+        //         throw "Bruhh";
+        //     }
+        // }
+
     }
 
-    // int revertmove(Board &board, BoardInfo &boardinfo, int &food_count, const int my_x, const int my_y, const int move, const int actor, int oldtail_x, int oldtail_y, int amt_eaten)
-    // {
-    //     debug<<"revert " << oldtail_x <<" "<< oldtail_y <<" "<< amt_eaten <<std::endl;
-    //     assert(-1 <= oldtail_x && oldtail_x <= 10);
-    //     assert(-1 <= oldtail_y && oldtail_y <= 10);
-    //     food_count += amt_eaten;
-
-    //     constexpr int del_x[4] = {1,-1,0,0};  
-    //     constexpr int del_y[4] = {0,0,1,-1};
-        
-    //     int new_x = my_x + del_x[move];
-    //     int new_y = my_y + del_y[move];
-
-    //     int new_amt;
-    //     if (actor == 0)
-    //     {
-    //         new_amt = boardinfo.player1data.expected_food;
-    //     }
-    //     else {
-    //         new_amt = boardinfo.player2data.expected_food;
-    //     }
-    //     bool length_added = amt_eaten > new_amt;
-    //     int old_amt = (new_amt + MAX_AMT - amt_eaten) % MAX_AMT;
-    //     if (actor == 0)
-    //     {
-    //         boardinfo.player1data.expected_food = old_amt;
-    //         boardinfo.player1data.known_length -= length_added;
-    //     }
-    //     else {
-    //         boardinfo.player2data.expected_food = new_amt;
-    //         boardinfo.player2data.known_length -= length_added;
-    //     }
+    void revertmove(BoardInfo &boardinfo, PlayerInfo &playerinfo, const uint8_t my_pos, const int move, const int actor, uint8_t &oldtail_pos, Fix &amt_eaten)//, bool &ate_food, uint8_t &oldtailpos_value)
+    {
+        assert(0 <= move && move <= 3);
+        PlayerData &pdata = (actor == 0) ? playerinfo.player1data : playerinfo.player2data;
+        uint8_t new_pos = my_pos + Grid::MOVE[move]; 
+        bool food_eaten = amt_eaten > pdata.expected_food;
+        // if (ate_food != food_eaten) throw "Food not matching";
+        boardinfo.posboard[new_pos] ^= (1<<actor); //1 if self, 2 if opp 3 if both are here.
+        if (oldtail_pos != pdata.body.tail_pos()) //NOTE Technically not necessary
+        {
+            boardinfo.posboard[oldtail_pos] |= (1<<actor);
+        }
+        // if (boardinfo.posboard[oldtail_pos] != oldtailpos_value) throw "Tail issue..";
 
 
-        
-    //     board[new_x][new_y] &= ~(PLAYER1_MASK<<(7*actor));
-    //     if (!length_added)
-    //     {
-    //         for (int x = 0; x < 11; x++)
-    //         {
-    //             for (int y = 0; y < 11; y++)
-    //             {
-    //                 if (PLAYER_VAL(board[x][y], actor) != 0)
-    //                 {
-    //                     board[x][y] += 1<<(7*actor);
-    //                 }
-    //             }
-    //         }
-    //     }
+        pdata.body.undo(food_eaten, oldtail_pos);
+        pdata.expected_food += food_eaten - amt_eaten;
+        pdata.known_length -= food_eaten;
 
-    //     if (oldtail_x != -1)
-    //     {
-    //         assert(oldtail_y != -1);
-    //         board[oldtail_x][oldtail_y] = 1<<(7*actor); //Equal to is ok here cause there could not have been any food at the tail
-    //     }
+        boardinfo.foodcount += amt_eaten;
+    }
 
-    //     return 0;
-    // }
+    
     
     //TODO: Adjust score with depth. Snake Health. Pruning
-    std::pair<float, int> scoremove(Stats &stats, const SearchConfig &config, Board &board, BoardInfo &boardinfo, int &food_count,
-        int my_x, int my_y, int opp_x, int opp_y, int depth, int actor, float score_to_beat)
+    std::pair<float, int> scoremove(Stats &stats, const SearchConfig &config, BoardInfo &boardinfo, PlayerInfo &playerinfo,
+        int my_pos, int opp_pos, int depth, int actor, float score_to_beat)
     {
         #ifdef LOGGER
         stats.num_entry_scoremove++;
         #endif
+
         static std::array<std::array<int, 4>, 40> move_orders;
         static bool first_call = true;
 
         if (first_call) {  //First call
-            std::cout<<"FIRST_CALL TO SCORE_MOVE"<<std::endl;
+            std::cout<<"FIRST CALL TO SCORE_MOVE"<<std::endl;
             for (int i = 0; i < move_orders.size(); i++) {
                 move_orders[i] = {0,1,2,3};
             }
@@ -220,7 +182,7 @@ namespace logic {
             #ifdef LOGGER
             stats.num_evals++;
             #endif
-            float curr_eval = board_eval(board, boardinfo);
+            float curr_eval = board_eval(boardinfo, playerinfo);
             // INDENT_BY_DEPTH;
             // debug<<"Depth 0 "<<curr_eval<<"\n";
             return {curr_eval, -1};
@@ -233,9 +195,9 @@ namespace logic {
         //Populate Probabilities
         {
 
-            int player1_len = boardinfo.player1data.known_length*MAX_AMT + boardinfo.player1data.expected_food; //TODO IMP NOTE: THIS MEANS THAT IT WOULD TRY TO HEAD BUTT EVEN IF THERE IS SLIGHT PROBABILITY OF WINNING OVER DRAW.
-            int player2_len = boardinfo.player2data.known_length*MAX_AMT + boardinfo.player2data.expected_food;
-            if (my_x == opp_x && my_y == opp_y) //Head-Head collision
+            float player1_len = playerinfo.player1data.known_length + playerinfo.player1data.expected_food.toFloat(); //TODO IMP NOTE: THIS MEANS THAT IT WOULD TRY TO HEAD BUTT EVEN IF THERE IS SLIGHT PROBABILITY OF WINNING OVER DRAW.
+            float player2_len = playerinfo.player2data.known_length + playerinfo.player2data.expected_food.toFloat();
+            if (my_pos == opp_pos) //Head-Head collision
             {
                 INDENT_BY_DEPTH;
                 if (player1_len > player2_len) debug<<"HH "<<WIN_SCORE+ depth<<"\n";
@@ -248,111 +210,127 @@ namespace logic {
             }
             
 
-            if ((board[my_x][my_y]&PLAYER2_MASK) != 0) { //Head-Tail collision
+            if (playerinfo.player1data.body.head_pos() == playerinfo.player2data.body.tail_pos()) { //Head-Tail collision
                 INDENT_BY_DEPTH;
                 debug<<"HT "<<-WIN_SCORE- depth<<"\n";
+
                 return {-WIN_SCORE- depth, -1};
             }
             
-            Board new_board = board;
+            BoardInfo new_boardinfo = boardinfo;
             
-            new_board[my_x][my_y] &= ~AMT_MASK;
-            new_board[opp_x][opp_y] &= ~AMT_MASK;
+            new_boardinfo.foodboard[my_pos] = 0;
+            new_boardinfo.foodboard[opp_pos] = 0;
             
-            int avail_spaces = (121 - boardinfo.player1data.known_length - boardinfo.player2data.known_length)*MAX_AMT - food_count;
-            int addition_prob = config.foodspawnChance;
-            if (food_count < config.minfood*MAX_AMT)
+            Fix avail_spaces = (121 - playerinfo.player1data.known_length - playerinfo.player2data.known_length) - new_boardinfo.foodcount;
+            int addition_prob = config.foodspawnChance; //Probability is provided as integer out of 100
+            if (new_boardinfo.foodcount < config.minfood)
             {
                 addition_prob = 100;
+                new_boardinfo.foodcount += 1;
             }
-            assert(avail_spaces > 1);
+            else new_boardinfo.foodcount += Fix(addition_prob)/100; 
+            Fix multiplier = Fix::ratio(addition_prob, 100, avail_spaces);
+            assert(avail_spaces >= 1);
             
-            for (int x = 0; x < 11; x++)
+            for (int pos = 0; pos < FBoard::PAD; pos++)
             {
-                for (int y = 0; y < 11; y++)
-                {
-                    if ((new_board[x][y]&(PLAYER1_MASK | PLAYER2_MASK)) == 0)
-                    {
-                        new_board[x][y] += (((int) MAX_AMT - ((new_board[x][y]&AMT_MASK)>>15))*addition_prob/(avail_spaces*100))<<15;
-                    }
-                }
+                new_boardinfo.foodboard[pos] += (1 - new_boardinfo.foodboard[pos])*multiplier;
             }
+            new_boardinfo.foodboard[playerinfo.player1data.body.tail_pos()] = 0;
+            new_boardinfo.foodboard[playerinfo.player2data.body.tail_pos()] = 0;
 
-
-            // const double mult = ((double) addition_prob)/(avail_spaces*100);
-            // for (int x = 0; x < 11; x++)
-            // {
-            //     for (int y = 0; y < 11; y++)
-            //     {
-            //         if ((new_board[x][y]&(PLAYER1_MASK | PLAYER2_MASK)) == 0 && (new_board[x][y]&AMT_MASK)>>15 != MAX_AMT)
-            //         {
-            //             int new_val = ((new_board[x][y]&AMT_MASK)>>15) + ((int)(( MAX_AMT - ((new_board[x][y]&AMT_MASK)>>15))*mult));
-            //             if (new_val > MAX_AMT) new_val = MAX_AMT;
-            //             new_board[x][y] += new_val<<15;
-            //         }
-            //     }
-            // }
-            food_count += addition_prob*MAX_AMT/100;
-
-            std::pair<float, int> score_move = scoremove(stats, config, new_board, boardinfo, food_count, my_x, my_y, opp_x, opp_y, depth-1, 0, score_to_beat); //scoretobeat is 0 because it does not matter for actor 0
+            std::pair<float, int> score_move = scoremove(stats, config, new_boardinfo, playerinfo, my_pos,opp_pos, depth-1, 0, score_to_beat); 
             
-            food_count -= addition_prob*MAX_AMT/100;
 
             return score_move;
 
         }
         else if (actor == 1) {
-            std::swap(my_x, opp_x);
-            std::swap(my_y, opp_y);
+            std::swap(my_pos, opp_pos);
         }
 
         float best_score = -WIN_SCORE- depth;
-        int best_move = -1;
+        int best_move = 0;
         int best_move_ind = -1;
         if (actor == 1) best_score = WIN_SCORE+ depth;
 
-        constexpr int del_x[4] = {1,-1,0,0};
-        constexpr int del_y[4] = {0,0,1,-1};
         
         assert (depth*2 + actor < move_orders.size());
         int moveorder_pos = (((config.max_depth-depth)+config.turn_num)*2+actor)%move_orders.size();
         int eff_move_ind = 0; //FOR LOGGIN
-        Board next_board;
-        BoardInfo next_boardinfo;
-        int next_foodcount;
-
+        PlayerData &pdata = (actor == 0) ? playerinfo.player1data : playerinfo.player2data;
+        uint8_t tail_pos = pdata.body.tail_pos();
+        bool tail_coll_ok = true;
+        bool bonus_coll_ok = true;
+        if (tail_pos == pdata.body.body[pdata.body.tail_ind+1]) tail_coll_ok = false;
+        uint8_t bonus_pos = (actor == 0) ?  playerinfo.player2data.body.tail_pos() : playerinfo.player1data.body.head_pos(); //player 1 can move into player2's tail. Player2 can move into player1's head
+        if (actor == 0 && bonus_pos == playerinfo.player2data.body.body[playerinfo.player2data.body.tail_ind+1]) bonus_coll_ok = false;
         for (int move_ind = 0; move_ind<4; move_ind++)
         {
             int move = move_orders[moveorder_pos][move_ind];
-            int new_x = my_x+del_x[move];
-            int new_y = my_y+del_y[move];
-            if (!IN_WALL(new_x) && !IN_WALL(new_y) && ((board[new_x][new_y]&(PLAYER2_MASK | PLAYER1_MASK)) == 0
-                 || (actor == 0 && (board[new_x][new_y] == (1<<7) || ((board[my_x][my_y]&PLAYER1_MASK) != 2 && board[new_x][new_y] == 1))) //Can move into tail if acting first
-                 || (actor == 1 && ((new_x == opp_x && new_y == opp_y) || ((board[my_x][my_y]&PLAYER2_MASK) != (2<<7) && board[new_x][new_y] == (1<<7)))))) //Can move into head if acting second
+            uint8_t new_pos = my_pos+Grid::MOVE[move];
+
+            if (boardinfo.posboard[new_pos] == 0 || (tail_coll_ok && new_pos == tail_pos) || (bonus_coll_ok && new_pos == bonus_pos))
             {
                 INDENT_BY_DEPTH;
-                debug<<"Trying move "<<move<<std::endl;
-                int oldtail_x = -1;
-                int oldtail_y = -1;
-                int amt_eaten = 0;
-
-                next_board = board;
-                next_boardinfo = boardinfo;
-                next_foodcount = food_count;
-                applymove(next_board, next_boardinfo, next_foodcount, my_x, my_y, move, actor, oldtail_x, oldtail_y, amt_eaten);
-
-
-
-                std::pair<float, int> score_move;
-                if (actor == 1) score_move = scoremove(stats, config, next_board, next_boardinfo, next_foodcount, opp_x, opp_y, new_x, new_y, depth, actor+1, best_score);
-                else score_move = scoremove(stats, config, next_board, next_boardinfo, next_foodcount, new_x, new_y, opp_x, opp_y,  depth, actor+1, best_score);
+                // if (depth == config.max_depth && actor == 0) std::cout<<"Trying move "<<move<<std::endl;
+                // if (depth == config.max_depth && actor == 0) 
+                // {
+                //     std::cout<<"mypos"<<(int) my_pos <<" "<<(int) boardinfo.posboard[my_pos]<<"--\n";
+                //     std::cout<<"newpos"<<(int) new_pos <<" "<<(int) boardinfo.posboard[new_pos]<<"--\n";
+                // }
+                uint8_t oldtail_pos;
+                Fix amt_eaten;
+                // bool food_eaten = false;
+                // uint8_t oldtailpos_value;
+                // Board boardcopy1 = boardinfo.posboard;
+                applymove(boardinfo, playerinfo, my_pos, move, actor, oldtail_pos, amt_eaten);//, food_eaten, oldtailpos_value);
+                // Board boardcopy2 = boardinfo.posboard;
+                // 
+                // std::cout<<"Board after apply:\n";
+                // boardinfo.posboard.print(true);
                 
-
-                // INDENT_BY_DEPTH; //For debug output inside revertmove
-                // revertmove(board, boardinfo, food_count, my_x, my_y, move, actor, oldtail_x, oldtail_y, amt_eaten);
-
+                
+                std::pair<float, int> score_move;
+                if (actor == 1) score_move = scoremove(stats, config, boardinfo, playerinfo, opp_pos, new_pos, depth, actor+1, best_score);
+                else score_move = scoremove(stats, config, boardinfo, playerinfo, new_pos, opp_pos, depth, actor+1, best_score);
+                // std::cout<<"Board after return:\n";
+                // boardinfo.posboard.print(true);
+                // for (int i = 0; i < boardinfo.posboard.SIZE; i++)
+                // {
+                //     if (boardcopy2.c[i] != boardinfo.posboard.c[i])
+                //     {
+                //         boardcopy2.print(true);
+                //         boardinfo.posboard.print(true);
+                //         std::cout<<"Bad at return";
+                //         throw "At return";
+                        
+                //     }
+                // }
+                revertmove(boardinfo, playerinfo, my_pos, move, actor, oldtail_pos, amt_eaten);//, food_eaten, oldtailpos_value);
+                // for (int i = 0; i < boardinfo.posboard.SIZE; i++)
+                // {
+                //     if (boardcopy1.c[i] != boardinfo.posboard.c[i])
+                //     {
+                //         std::cout<<(int) my_pos<<" "<<logic::Grid::x_of(my_pos)<<" "<<logic::Grid::y_of(my_pos)<<" "<<(int) opp_pos<<"\n";
+                //         std::cout<<move<<"\n";
+                //         std::cout<<"Correct:\n";
+                //         boardcopy1.print(true);
+                //         std::cout<<"After apply:\n";
+                //         boardcopy2.print(true);
+                //         std::cout<<"Current:\n";
+                //         boardinfo.posboard.print(true);
+                //         std::cout<<"Bad at revert\n";
+                //         throw "At revert";
+                //         // assert(false);
+                //     }
+                // }
+                // std::cout<<"Board after revert:\n";
+                // boardinfo.posboard.print(true);
+                // if (depth == config.max_depth && actor == 0) boardinfo.posboard.print(true);
                 INDENT_BY_DEPTH;
-                debug<<"Score "<<score_move.first<<std::endl;
+                // if (depth == config.max_depth && actor == 0) std::cout<<"Score "<<score_move.first<<std::endl;
 
                 if ((actor == 0 && score_move.first >= score_to_beat) || (actor == 1 && score_move.first <= score_to_beat))
                 {
@@ -364,7 +342,7 @@ namespace logic {
                         }
                     }
                     INDENT_BY_DEPTH;
-                    debug<<"Pruned return "<<score_move.first<<"\n";
+                    // if (depth == config.max_depth && actor == 0) std::cout<<"Pruned return "<<score_move.first<<"\n";
                     #ifdef LOGGER
                     stats.num_prunes++;
                     stats.prunes[eff_move_ind]++;
@@ -385,7 +363,7 @@ namespace logic {
             }
             else {
                 INDENT_BY_DEPTH;
-                debug<<"skip: new_x "<<new_x << " new_y "<<new_y<<" opp_x "<<opp_x<<" opp_y "<<opp_y<<" actor "<<actor<<" cell "<<board[new_x][new_y]<<"\n";
+                // if (depth == config.max_depth && actor == 0) std::cout<<"skip: new_x "<<Grid::x_of(new_pos) << " new_y "<<Grid::y_of(new_pos)<<" opp_x "<<Grid::x_of(opp_pos)<<" opp_y "<<Grid::y_of(opp_pos)<<" actor "<<actor<<" cell "<<(int) boardinfo.posboard[new_pos]<<"\n";
             }
         }
         if (best_move_ind != -1 && best_move_ind != 0)
@@ -396,7 +374,7 @@ namespace logic {
             }
         }
         INDENT_BY_DEPTH;
-        debug<<"Returning "<<best_score<<"\n";
+        // if (depth == config.max_depth && actor == 0) std::cout<<"Returning "<<best_score<<"\n";
         #ifdef LOGGER
         stats.no_prunes++;
         stats.prunes_ply[(config.max_depth - depth)*2+actor][4]++;
@@ -404,49 +382,4 @@ namespace logic {
 
         return {best_score, best_move};
     }
-
-//     int makemove(Stats &stats, const SearchConfig &config, Board board, BoardInfo boardinfo, int food_count, int my_x, int my_y, int opp_x, int opp_y)
-//     {
-        
-//         int depth = config.max_depth;
-
-//         float best_score = -WIN_SCORE-depth;
-//         int best_move = 0;
-
-//         constexpr int del_x[4] = {1,-1,0,0};
-//         constexpr int del_y[4] = {0,0,1,-1};
-
-//         // static Board next_board;
-//         for (int move = 0; move<4; move++)
-//         {
-//             const int new_x = my_x+del_x[move];
-//             const int new_y = my_y+del_y[move];
-//             if (!IN_WALL(new_x) && !IN_WALL(new_y) && ((board[new_x][new_y]&(PLAYER2_MASK | PLAYER1_MASK)) == 0 || (board[new_x][new_y]&PLAYER2_MASK) == (1<<7) || ((board[my_x][my_y]&PLAYER1_MASK) != 2 && (board[new_x][new_y]&PLAYER1_MASK) == 1))) //cannot move into tail if length is 2
-//             {
-
-//                 debug<<"Trying move "<<move<<std::endl;
-
-//                 int oldtail_x = -1;
-//                 int oldtail_y = -1;
-//                 int amt_eaten = 0;
-//                 applymove(board, boardinfo, food_count, my_x, my_y, move, 0, oldtail_x, oldtail_y, amt_eaten);
-
-//                 float score = scoremove(stats, config, board, boardinfo, food_count, new_x, new_y, opp_x, opp_y, depth, 1, best_score);
-                
-//                 INDENT_BY_DEPTH;
-//                 revertmove(board, boardinfo, food_count, my_x, my_y, move, 0, oldtail_x, oldtail_y, amt_eaten);
-                
-//                 debug<<"Score "<<score<<std::endl;
-//                 if (score > best_score)
-//                 {
-//                     best_score = score;
-//                     best_move = move; 
-//                 }
-
-//             }
-//         }
-
-//         debug<<"Returning move "<<best_move<<std::endl;
-//         return best_move;
-//     }
 }
