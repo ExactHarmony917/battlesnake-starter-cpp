@@ -5,8 +5,9 @@
 #include <iomanip>
 #include <ostream>
 
-
-
+//TODO: "Safe" version that checks everything, including probabilities.
+//TODO: Ensure moving into tail logic is correct
+//TODO: Starved snake dies before collision check. Always move neckdive if guaranteed to lose next turn.
 
 namespace logic {
 
@@ -67,6 +68,7 @@ namespace logic {
 
             pdata.expected_food = 0;
             pdata.expected_length = 0;
+            pdata.health = s.health;
         }
         // boardinfo.posboard.print(true);
         // boardinfo.foodboard.print();
@@ -80,8 +82,8 @@ namespace logic {
         float score_self = 0;
         float score_opp = 0;
 
-        score_self += playerinfo.player1data.known_length + playerinfo.player1data.expected_food.toFloat();
-        score_opp += playerinfo.player2data.known_length + playerinfo.player2data.expected_food.toFloat();
+        score_self += playerinfo.player1data.known_length + playerinfo.player1data.expected_length + playerinfo.player1data.expected_food.toFloat();
+        score_opp += playerinfo.player2data.known_length + playerinfo.player2data.expected_length + playerinfo.player2data.expected_food.toFloat();
 
         return score_self - score_opp;
     }
@@ -90,19 +92,20 @@ namespace logic {
 
     //TODO FLoat operations have errors. check equal to 1 and other conditions properly.
     //assume 11x11 board, assume move is valid.
-    void applymove(BoardInfo &boardinfo, PlayerInfo &playerinfo, const uint8_t my_pos, const int move, const int actor, uint8_t &oldtail_pos, Fix &amt_eaten)//, bool &ate_food, uint8_t &oldtailpos_value)
+    void applymove(BoardInfo &boardinfo, PlayerInfo &playerinfo, const uint8_t my_pos, const int move, const int actor, uint8_t &oldtail_pos, Fix &amt_eaten, const int &depth)//, bool &ate_food, uint8_t &oldtailpos_value)
     {
         assert(0 <= move && move <= 3);
         
         PlayerData &pdata = (actor == 0) ? playerinfo.player1data : playerinfo.player2data;
 
         uint8_t new_pos = my_pos + Grid::MOVE[move]; 
+        pdata.no_food_prob = pdata.no_food_prob + boardinfo.foodboard.L_raw(new_pos);
         amt_eaten = boardinfo.foodboard.get(new_pos);
         
         bool food_eaten = ((amt_eaten + pdata.expected_food) >= 1);
         // ate_food = food_eaten;
         pdata.expected_food += amt_eaten - food_eaten;
-        pdata.known_length += food_eaten;
+        pdata.expected_length += food_eaten;
         
         oldtail_pos = pdata.body.add_val(new_pos,  food_eaten);
 
@@ -141,6 +144,7 @@ namespace logic {
         PlayerData &pdata = (actor == 0) ? playerinfo.player1data : playerinfo.player2data;
         uint8_t new_pos = my_pos + Grid::MOVE[move]; 
         bool food_eaten = amt_eaten > pdata.expected_food;
+        pdata.no_food_prob = pdata.no_food_prob - boardinfo.foodboard.L_raw(new_pos);
         // if (ate_food != food_eaten) throw "Food not matching";
         boardinfo.posboard[new_pos] ^= (1<<actor); //1 if self, 2 if opp 3 if both are here.
         if (oldtail_pos != pdata.body.tail_pos()) //NOTE Technically not necessary
@@ -152,7 +156,7 @@ namespace logic {
 
         pdata.body.undo(food_eaten, oldtail_pos);
         pdata.expected_food += food_eaten - amt_eaten;
-        pdata.known_length -= food_eaten;
+        pdata.expected_length -= food_eaten;
 
         boardinfo.foodcount += amt_eaten;
     }
@@ -195,9 +199,28 @@ namespace logic {
         //Check head-tail collision
         //Populate Probabilities
         {
+            bool can_starve = false;
+            float p_notstarve_p1 = 1;
+            if (playerinfo.player1data.health == config.max_depth-depth+1)
+            {
+                can_starve = true;
+                p_notstarve_p1 = LazyFood::p_from_L(int32_t(std::min<int64_t>(playerinfo.player1data.no_food_prob, LazyFood::CAP))).toFloat(); //TODO: Check why we using int64_t conversion in min here
+            }
+            float p_notstarve_p2 = 1;
+            if (playerinfo.player2data.health == config.max_depth-depth+1)
+            {
+                can_starve = true;
+                p_notstarve_p2 = LazyFood::p_from_L(int32_t(std::min<int64_t>(playerinfo.player2data.no_food_prob, LazyFood::CAP))).toFloat(); //TODO: Check why we using int64_t conversion in min here
+            }
 
-            float player1_len = playerinfo.player1data.known_length + playerinfo.player1data.expected_food.toFloat(); //TODO IMP NOTE: THIS MEANS THAT IT WOULD TRY TO HEAD BUTT EVEN IF THERE IS SLIGHT PROBABILITY OF WINNING OVER DRAW.
-            float player2_len = playerinfo.player2data.known_length + playerinfo.player2data.expected_food.toFloat();
+            float score_by_starve = can_starve ? (p_notstarve_p1-p_notstarve_p2)*(WIN_SCORE+ depth) : 0; 
+            if (p_notstarve_p1 == 0 || p_notstarve_p2 == 0)
+            {
+                return {score_by_starve, -1};
+            }
+
+            float player1_len = playerinfo.player1data.known_length + playerinfo.player1data.expected_length + playerinfo.player1data.expected_food.toFloat(); //TODO IMP NOTE: THIS MEANS THAT IT WOULD TRY TO HEAD BUTT EVEN IF THERE IS SLIGHT PROBABILITY OF WINNING OVER DRAW.
+            float player2_len = playerinfo.player2data.known_length + playerinfo.player2data.expected_length + playerinfo.player2data.expected_food.toFloat();
             if (my_pos == opp_pos) //Head-Head collision
             {
                 INDENT_BY_DEPTH;
@@ -223,7 +246,7 @@ namespace logic {
             int32_t old_mypos_val = boardinfo.foodboard.reset(my_pos); //Set food at my pos to 0
             int32_t old_opppos_val = boardinfo.foodboard.reset(opp_pos); //Set food at opp pos to 0
             
-            Fix avail_spaces = (121 - playerinfo.player1data.known_length - playerinfo.player2data.known_length) - boardinfo.foodcount; //foodcount was precalculated so no need to worry about change due to above 2 lines
+            Fix avail_spaces = (121 - playerinfo.player1data.known_length - playerinfo.player1data.expected_length - playerinfo.player2data.known_length - playerinfo.player2data.expected_length) - boardinfo.foodcount; //foodcount was precalculated so no need to worry about change due to above 2 lines
             assert(avail_spaces >= 1);
             int addition_prob = config.foodspawnChance; //Probability is provided as integer out of 100
             if (boardinfo.foodcount < config.minfood) //Probability is certain if current food count is less than minfood, else use given probability
@@ -234,7 +257,7 @@ namespace logic {
             boardinfo.foodcount += foodcount_increase; 
             
             Fix multiplier = Fix::ratio(addition_prob, 100, avail_spaces);
-            const int32_t w = LazyFood::make_w(multiplier.toDouble());
+            const int32_t w = LazyFood::make_w(multiplier);
             boardinfo.foodboard.grow(w);
 
             uint8_t p1_tailpos = playerinfo.player1data.body.tail_pos();
@@ -253,6 +276,10 @@ namespace logic {
             boardinfo.foodboard.restore(my_pos, old_mypos_val);
             boardinfo.foodboard.restore(opp_pos, old_opppos_val);
 
+            if (can_starve)
+            {
+                score_move.first = score_move.first*(p_notstarve_p1*p_notstarve_p2) + score_by_starve;
+            }
             return score_move;
 
         }
@@ -295,7 +322,7 @@ namespace logic {
                 // bool food_eaten = false;
                 // uint8_t oldtailpos_value;
                 // Board boardcopy1 = boardinfo.posboard;
-                applymove(boardinfo, playerinfo, my_pos, move, actor, oldtail_pos, amt_eaten);//, food_eaten, oldtailpos_value);
+                applymove(boardinfo, playerinfo, my_pos, move, actor, oldtail_pos, amt_eaten, depth);//, food_eaten, oldtailpos_value);
                 // Board boardcopy2 = boardinfo.posboard;
                 // 
                 // std::cout<<"Board after apply:\n";

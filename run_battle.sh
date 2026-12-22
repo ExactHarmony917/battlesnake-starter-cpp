@@ -16,12 +16,12 @@ esac
 
 # Build
 # cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-# cmake -S . -B build -DCMAKE_BUILD_TYPE=Release 
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release 
 # cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 #     -DCMAKE_CXX_FLAGS="-O3 -march=native"
-cmake -S . -B build \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-    -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g -fno-omit-frame-pointer"
+# cmake -S . -B build \
+#     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+#     -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g -fno-omit-frame-pointer"
 
 cmake --build build -j
 
@@ -105,6 +105,7 @@ fi
     --name "s1" --url http://localhost:10000 \
     --name "s2" --url http://localhost:10001 \
     -g standard -v --browser -t 2000000  \
+    # --seed 1797924043803372368
     # --seed 1796756267924050029
     # --seed 1796632848959836681
     # --name "s2" --url https://battlesnake-cpp.onrender.com \

@@ -178,12 +178,12 @@ namespace logic {
     int32_t stored[PAD] = {};   // L - G
     int32_t G = 0;
 
-    // ---------- rate -> w ----------
-    static int32_t make_w(double rate) {
-        if (rate >= 1.0) return CAP;
-        int64_t w = std::llround(-std::log1p(-rate) * (1 << F));
-        return int32_t(std::min<int64_t>(w, CAP));
-    }
+    // // ---------- rate -> w ----------
+    // static int32_t make_w(double rate) {
+    //     if (rate >= 1.0) return CAP;
+    //     int64_t w = std::llround(-std::log1p(-rate) * (1 << F));
+    //     return int32_t(std::min<int64_t>(w, CAP));
+    // }
 
     // ---------- whole-grid update ----------
     void grow(int32_t w)   { G += w; assert(G < (1 << 28) || w == CAP); }
@@ -207,16 +207,37 @@ namespace logic {
     }
 
     // ---------- read ----------
-    Fix get(int pos) const {
+    // Fix get(int pos) const {
+    //     int32_t L = stored[pos] + G;
+    //     if (L <= 0)   return Fix(0);                    // exact 0
+    //     if (L >= CAP) return Fix(1);                    // exact 1
+    //     int32_t i = L >> EXP_SHIFT;
+    //     int32_t f = L & ((1 << EXP_SHIFT) - 1);
+    //     int32_t a = EXP.t[i], b = EXP.t[i + 1];
+    //     int32_t e = a + int32_t((int64_t(b - a) * f) >> EXP_SHIFT);   // linear interpolation
+    //     return Fix::raw(Fix::ONE - e);
+    // }
+
+
+    // L = -ln(1 - p), F fractional bits, always >= 0.
+    int32_t L_raw(int pos) const {
         int32_t L = stored[pos] + G;
-        if (L <= 0)   return Fix(0);                    // exact 0
-        if (L >= CAP) return Fix(1);                    // exact 1
-        int32_t i = L >> EXP_SHIFT;
-        int32_t f = L & ((1 << EXP_SHIFT) - 1);
-        int32_t a = EXP.t[i], b = EXP.t[i + 1];
-        int32_t e = a + int32_t((int64_t(b - a) * f) >> EXP_SHIFT);   // linear interpolation
-        return Fix::raw(Fix::ONE - e);
+        return L > 0 ? L : 0;          // p == 0 -> L == 0 exactly
     }
+
+    bool is_certain(int pos) const { return stored[pos] + G >= CAP; }   // reads as exactly p == 1
+
+    // Convert an accumulated L (e.g. a sum over several cells) back to a probability.
+    static Fix p_from_L(int32_t L) {
+        if (L <= 0)   return Fix(0);
+        if (L >= CAP) return Fix(1);
+        int32_t i = L >> EXP_SHIFT, f = L & ((1 << EXP_SHIFT) - 1);
+        int32_t a = EXP.t[i], b = EXP.t[i + 1];
+        return Fix::raw(Fix::ONE - (a + int32_t((int64_t(b - a) * f) >> EXP_SHIFT)));
+    }
+
+    Fix get(int pos) const { return p_from_L(stored[pos] + G); }   // get() now shares the code
+
     // Fix operator[](int pos) const { return get(pos); }   // read-only, so old read code keeps compiling
 
     // ---------- conversion ----------
@@ -236,6 +257,36 @@ namespace logic {
         FBoard out;
         for (int pos = 0; pos < PAD; pos++) out[pos] = get(pos);
         return out;
+    }
+
+    // ---------- w table: w(rate) for rate in [0, 0.5), indexed by Fix raw bits ----------
+    static constexpr int W_SHIFT = Fix::K - 1 - 12;          // 4096 steps over [0, 0.5) -> 11 bits of fraction
+    static constexpr int W_N     = (1 << 12) + 2;
+
+    struct WTable {
+        int32_t t[W_N];
+        WTable() {
+            for (int i = 0; i < W_N; i++) {
+                double r = double(int64_t(i) << W_SHIFT) / Fix::ONE;
+                t[i] = int32_t(std::llround(-std::log1p(-r) * (1 << F)));
+            }
+        }
+    };
+    static inline const WTable WT{};
+
+    [[gnu::noinline, gnu::cold]] static int32_t make_w_slow(Fix rate) {
+        if (rate.v >= Fix::ONE) return CAP;                       // exactly 1 -> certain
+        double r = rate.toDouble();
+        int64_t w = std::llround(-std::log1p(-r) * (1 << F));
+        return int32_t(std::min<int64_t>(w, CAP));
+    }
+
+    static int32_t make_w(Fix rate) {
+        if (__builtin_expect(rate.v >= Fix::ONE / 2, 0)) return make_w_slow(rate);
+        int32_t i = rate.v >> W_SHIFT;
+        int32_t f = rate.v & ((1 << W_SHIFT) - 1);
+        int32_t a = WT.t[i], b = WT.t[i + 1];
+        return a + int32_t((int64_t(b - a) * f) >> W_SHIFT);
     }
 };
 
@@ -319,6 +370,8 @@ namespace logic {
         Fix expected_food;
         int known_length;
         int expected_length;
+        int32_t no_food_prob; //This stores -log(1-p)
+        int health;
     };
 
     struct PlayerInfo {
