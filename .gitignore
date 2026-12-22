@@ -4,3 +4,5 @@ build
 .vscode
 snake1out.txt
 snake2out.txt
+snake1.data
+snake1.data.old
